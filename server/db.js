@@ -60,6 +60,16 @@ CREATE TABLE IF NOT EXISTS goal_contributions (
   date TEXT NOT NULL,
   amount REAL NOT NULL                     -- negative = withdrawal
 );
+CREATE TABLE IF NOT EXISTS receipts (
+  source_id TEXT PRIMARY KEY,              -- e.g. gmail:<message id>; makes re-imports a no-op
+  date TEXT NOT NULL,
+  merchant TEXT NOT NULL,
+  amount REAL NOT NULL,                    -- positive = money spent
+  kind TEXT NOT NULL DEFAULT 'merchant',
+  note TEXT DEFAULT '',
+  transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+  matched INTEGER NOT NULL DEFAULT 0       -- 1 = attached to an existing bank transaction, 0 = created from the receipt
+);
 CREATE TABLE IF NOT EXISTS rules (
   id INTEGER PRIMARY KEY,
   pattern TEXT NOT NULL,                   -- case-insensitive "contains" match on description

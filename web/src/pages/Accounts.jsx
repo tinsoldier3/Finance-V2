@@ -7,6 +7,7 @@ export default function Accounts() {
   const [accts, setAccts] = useState([]);
   const [f, setF] = useState({ name: '', institution: '', type: 'checking', opening_balance: '' });
   const [imp, setImp] = useState(null); // account being imported into
+  const [rec, setRec] = useState(false);
   const load = () => api.get('/api/accounts').then(setAccts);
   useEffect(() => { load(); }, []);
   const add = async () => {
@@ -22,7 +23,7 @@ export default function Accounts() {
 
   return (
     <>
-      <div className="pagehead"><h1>Accounts</h1></div>
+      <div className="pagehead"><h1>Accounts</h1><button className="btn ghost" onClick={() => setRec(true)}>Import email receipts</button></div>
       <div className="card">
         <table className="table"><thead><tr><th>Account</th><th>Type</th><th className="right">Balance</th><th /></tr></thead>
           <tbody>
@@ -30,9 +31,9 @@ export default function Accounts() {
               <tr key={a.id}>
                 <td><strong>{a.name}</strong><div className="muted small">{a.institution} · {a.tx_count} transactions</div></td>
                 <td className="muted">{a.type}</td>
-                <td className={'right ' + (a.balance < 0 ? 'neg' : '')}>{fmt2(a.balance)}</td>
+                <td className={'right ' + (a.balance < 0 && a.type !== 'receipts' ? 'neg' : '')}>{a.type === 'receipts' ? <span className="muted" title="Spending records only, not counted in net worth">not in net worth</span> : fmt2(a.balance)}</td>
                 <td className="right nowrap"><button className="btn small" onClick={() => setImp(a)}>Import CSV</button>
-                  <button className="btn small ghost" onClick={() => matchBalance(a)} title="Set starting balance so this matches your bank">Match balance</button>
+                  {a.type !== 'receipts' && <button className="btn small ghost" onClick={() => matchBalance(a)} title="Set starting balance so this matches your bank">Match balance</button>}
                   <button className="link danger" onClick={() => remove(a)}>✕</button></td>
               </tr>
             ))}
@@ -50,6 +51,7 @@ export default function Accounts() {
         </div>
         <p className="muted small">Starting balance is the balance <em>before</em> your first imported transaction. Check your statement and adjust so the total matches your bank.</p>
       </div>
+      {rec && <ReceiptsModal onClose={() => setRec(false)} onDone={() => { setRec(false); load(); }} />}
       {imp && <ImportModal account={imp} onClose={() => setImp(null)} onDone={() => { setImp(null); load(); }} />}
     </>
   );
@@ -125,6 +127,57 @@ function ImportModal({ account, onClose, onDone }) {
       <div className="row gap end">
         <button className="btn ghost" onClick={result ? onDone : onClose}>{result ? 'Done' : 'Cancel'}</button>
         {!result && <button className="btn" disabled={!prev || prev.needsMapping || prev.fresh === 0} onClick={run}>Import {prev && !prev.needsMapping ? prev.fresh : ''} transactions</button>}
+      </div>
+    </div></div>
+  );
+}
+
+const ACTION = { matched: ['Matched to bank', 'pos'], created: ['New', ''], already_imported: ['Already imported', 'muted'], skipped: ['Skipped', 'muted'] };
+
+function ReceiptsModal({ onClose, onDone }) {
+  const [text, setText] = useState('');
+  const [createNew, setCreateNew] = useState(true);
+  const [prev, setPrev] = useState(null);
+  const [result, setResult] = useState(null);
+  const [err, setErr] = useState('');
+  const parse = () => { const j = JSON.parse(text); return Array.isArray(j) ? j : j.receipts; };
+
+  useEffect(() => {
+    if (!text.trim()) { setPrev(null); setErr(''); return; }
+    const t = setTimeout(() => {
+      try { api.post('/api/receipts/preview', { receipts: parse(), createUnmatched: createNew }).then((p) => { setPrev(p); setErr(''); }).catch((e) => setErr(e.message)); }
+      catch { setErr('That is not valid JSON.'); }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [text, createNew]);
+
+  const run = async () => {
+    try { setResult(await api.post('/api/receipts/import', { receipts: parse(), createUnmatched: createNew })); } catch (e) { setErr(e.message); }
+  };
+
+  return (
+    <div className="modal" onClick={onClose}><div className="card modalbody wide" onClick={(e) => e.stopPropagation()}>
+      <h3>Import email receipts</h3>
+      {!result && <>
+        <p className="muted small">Choose a receipts JSON file. Each receipt is matched to a bank transaction with the same amount within a few days of its date (and tagged in that transaction's notes). Anything without a match is added as new spending in an "Email receipts" account, which is not counted in net worth. Re-importing is safe.</p>
+        <input type="file" accept=".json,application/json" onChange={async (e) => { const f = e.target.files[0]; if (f) setText(await f.text()); }} />
+        <textarea rows="3" placeholder="…or paste JSON here" value={text} onChange={(e) => setText(e.target.value)} />
+        <label><input type="checkbox" checked={createNew} onChange={(e) => setCreateNew(e.target.checked)} /> Add receipts with no bank match as new transactions</label>
+        {prev && <>
+          <p className="small"><strong>{prev.matched} matched</strong> · {prev.created} new · {prev.already_imported} already imported</p>
+          <div className="scroll"><table className="table small"><tbody>
+            {prev.results.map((r) => { const [label, cls] = ACTION[r.action]; return (
+              <tr key={r.source_id}><td className="muted w100">{r.date}</td><td>{r.merchant}{r.note && <span className="muted"> · {r.note}</span>}</td>
+                <td className="right">{fmt2(r.amount)}</td>
+                <td className={cls}>{label}{r.bank_description && <div className="muted small">{r.bank_description}</div>}</td></tr>); })}
+          </tbody></table></div>
+        </>}
+      </>}
+      {err && <p className="neg">{err}</p>}
+      {result && <p className="pos">Matched {result.matched} · added {result.created} · already imported {result.already_imported} · auto-categorized {result.categorized}.</p>}
+      <div className="row gap end">
+        <button className="btn ghost" onClick={result ? onDone : onClose}>{result ? 'Done' : 'Cancel'}</button>
+        {!result && <button className="btn" disabled={!prev || prev.matched + prev.created === 0} onClick={run}>Import {prev ? prev.matched + prev.created : ''} receipts</button>}
       </div>
     </div></div>
   );

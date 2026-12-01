@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { db, applyRules } from './db.js';
 import { normalizeCsv, hashRows } from './csv.js';
 import { registerPlanning } from './planning.js';
+import { registerReceipts } from './receipts.js';
 
 const app = express();
 app.use(express.json({ limit: '20mb' }));
@@ -149,11 +150,12 @@ app.delete('/api/rules/:id', wrap((req) => { db.prepare('DELETE FROM rules WHERE
 app.post('/api/rules/apply', wrap((req) => ({ applied: applyRules(!req.body?.overwrite) })));
 
 registerPlanning(app, wrap);
+registerReceipts(app, wrap);
 
 // ---------- dashboard summary ----------
 app.get('/api/summary', wrap((req) => {
   const month = monthOf(req.query.month), [a, b] = monthRange(month);
-  const accounts = db.prepare(`${ACCOUNT_SQL} GROUP BY a.id`).all();
+  const accounts = db.prepare(`${ACCOUNT_SQL} WHERE a.type != 'receipts' GROUP BY a.id`).all();
   const assets = accounts.filter((x) => x.balance > 0).reduce((s, x) => s + x.balance, 0);
   const debts = accounts.filter((x) => x.balance < 0).reduce((s, x) => s + x.balance, 0);
 
@@ -172,7 +174,7 @@ app.get('/api/summary', wrap((req) => {
     GROUP BY month ORDER BY month DESC LIMIT 12`).all().reverse();
 
   // net worth history: balance at the end of each month
-  const flows = db.prepare(`SELECT substr(date,1,7) AS month, SUM(amount) AS net FROM transactions GROUP BY month ORDER BY month`).all();
+  const flows = db.prepare(`SELECT substr(date,1,7) AS month, SUM(amount) AS net FROM transactions WHERE account_id IN (SELECT id FROM accounts WHERE type != 'receipts') GROUP BY month ORDER BY month`).all();
   const opening = accounts.reduce((s, x) => s + x.opening_balance, 0);
   let run = opening;
   const netWorthHistory = flows.map((f) => ({ month: f.month, netWorth: (run += f.net) })).slice(-12);
