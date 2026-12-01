@@ -88,7 +88,7 @@ app.patch('/api/transactions/:id', wrap((req) => {
 app.delete('/api/transactions/:id', wrap((req) => { db.prepare('DELETE FROM transactions WHERE id = ?').run(req.params.id); }));
 
 // ---------- CSV import ----------
-const importOpts = (b) => ({ invertSigns: !!b.invertSigns, dateFormat: b.dateFormat === 'dmy' ? 'dmy' : 'mdy', mapping: b.mapping });
+const importOpts = (b) => ({ includeExternal: !!b.includeExternal, invertSigns: !!b.invertSigns, dateFormat: b.dateFormat === 'dmy' ? 'dmy' : 'mdy', mapping: b.mapping });
 app.post('/api/import/preview', wrap((req) => {
   const { account_id, csv } = req.body;
   if (!csv) throw new Error('csv required');
@@ -98,7 +98,7 @@ app.post('/api/import/preview', wrap((req) => {
   const dupes = hashed.filter((r) => exists.get(r.hash)).length;
   const dates = n.rows.map((r) => r.date).sort();
   return {
-    headers: n.headers, mapping: n.mapping, needsMapping: n.needsMapping, skipped: n.skipped,
+    headers: n.headers, mapping: n.mapping, needsMapping: n.needsMapping, skipped: n.skipped, format: n.format ?? 'bank', externalSkipped: n.externalSkipped ?? 0,
     total: n.rows.length, duplicates: dupes, fresh: n.rows.length - dupes,
     range: dates.length ? [dates[0], dates[dates.length - 1]] : null,
     sample: n.rows.slice(0, 8),
@@ -115,7 +115,7 @@ app.post('/api/import', wrap((req) => {
   for (const t of hashRows(account_id, n.rows)) added += Number(ins.run(account_id, t.date, t.description, t.amount, t.hash).changes);
   db.exec('COMMIT');
   const categorized = applyRules(true);
-  return { parsed: n.rows.length, added, duplicates: n.rows.length - added, skipped: n.skipped, categorized };
+  return { parsed: n.rows.length, added, duplicates: n.rows.length - added, skipped: n.skipped, externalSkipped: n.externalSkipped ?? 0, categorized };
 }));
 
 // ---------- budgets ----------

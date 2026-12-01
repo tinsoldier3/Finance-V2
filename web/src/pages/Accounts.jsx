@@ -63,6 +63,7 @@ function ImportModal({ account, onClose, onDone }) {
   const [csv, setCsv] = useState('');
   const [invert, setInvert] = useState(account.type === 'credit');
   const [dateFormat, setDateFormat] = useState('mdy');
+  const [includeExternal, setIncludeExternal] = useState(false);
   const [mapping, setMapping] = useState(null); // null = auto-detect
   const [prev, setPrev] = useState(null);
   const [result, setResult] = useState(null);
@@ -71,17 +72,17 @@ function ImportModal({ account, onClose, onDone }) {
   useEffect(() => {
     if (!csv) { setPrev(null); return; }
     const t = setTimeout(() => {
-      api.post('/api/import/preview', { account_id: account.id, csv, invertSigns: invert, dateFormat, mapping })
+      api.post('/api/import/preview', { account_id: account.id, csv, invertSigns: invert, dateFormat, mapping, includeExternal })
         .then((p) => { setPrev(p); setErr(''); }).catch((e) => setErr(e.message));
     }, 250);
     return () => clearTimeout(t);
-  }, [csv, invert, dateFormat, mapping, account.id]);
+  }, [csv, invert, dateFormat, mapping, includeExternal, account.id]);
 
   const onFile = async (e) => { const file = e.target.files[0]; if (file) { setMapping(null); setCsv(await file.text()); } };
   const setCol = (k, v) => setMapping({ ...(mapping ?? prev.mapping), [k]: Number(v) });
   const run = async () => {
     setErr('');
-    try { setResult(await api.post('/api/import', { account_id: account.id, csv, invertSigns: invert, dateFormat, mapping })); }
+    try { setResult(await api.post('/api/import', { account_id: account.id, csv, invertSigns: invert, dateFormat, mapping, includeExternal })); }
     catch (e) { setErr(e.message); }
   };
 
@@ -92,7 +93,14 @@ function ImportModal({ account, onClose, onDone }) {
         <p className="muted small">Export a CSV from your bank and choose it here. Columns are detected automatically; fix them below if the preview looks wrong. Re-importing overlapping dates is safe: duplicates are skipped.</p>
         <input type="file" accept=".csv,.txt,text/csv" onChange={onFile} />
         <textarea rows="3" placeholder="…or paste CSV text here" value={csv} onChange={(e) => { setMapping(null); setCsv(e.target.value); }} />
-        {prev && <>
+        {prev && prev.format === 'venmo' && (
+          <div className="card callout" style={{ margin: '10px 0' }}>
+            <strong>Venmo statement detected.</strong> Descriptions are built from who or where you paid plus the note.
+            <p className="small" style={{ margin: '6px 0 0' }}>{prev.externalSkipped} payment{prev.externalSkipped === 1 ? '' : 's'} paid from a bank or card {prev.externalSkipped === 1 ? 'was' : 'were'} left out, because that account's own CSV already has {prev.externalSkipped === 1 ? 'it' : 'them'}.
+              <label style={{ display: 'block', marginTop: 4 }}><input type="checkbox" checked={includeExternal} onChange={(e) => setIncludeExternal(e.target.checked)} /> Include them anyway (this will double count if you also import that card or bank)</label></p>
+          </div>
+        )}
+        {prev && prev.format !== 'venmo' && <>
           <div className="mapgrid">
             {FIELDS.map(([k, label]) => (
               <label key={k}>{label}
@@ -108,6 +116,8 @@ function ImportModal({ account, onClose, onDone }) {
             <label>Dates are <select value={dateFormat} onChange={(e) => setDateFormat(e.target.value)}>
               <option value="mdy">MM/DD/YYYY</option><option value="dmy">DD/MM/YYYY</option></select></label>
           </div>
+        </>}
+        {prev && <>
           {prev.needsMapping
             ? <p className="neg">Couldn't tell which columns are which. Pick at least Date, Description, and Amount (or Debit/Credit).</p>
             : <>

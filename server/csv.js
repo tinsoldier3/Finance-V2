@@ -89,15 +89,67 @@ export function detectMapping(headers) {
   return { date, description, amount, debit, credit };
 }
 
+
+// ---- Venmo account statements ----
+// Layout: junk lines, then a header with Datetime / Type / Status / Note / From / To / Amount (total) / Funding Source.
+// There is no description column, so we build one. Payments funded by a bank or card are skipped by default because
+// that bank/card's own CSV already contains them (importing both would count the money twice).
+function isVenmoStatement(headers) {
+  const h = headers.map((x) => x.trim().toLowerCase());
+  return ['datetime', 'status', 'from', 'to', 'amount (total)', 'funding source'].every((k) => h.includes(k));
+}
+
+function parseVenmo(all, headerIndex, { includeExternal = false } = {}) {
+  const headers = all[headerIndex].map((h) => h.trim().toLowerCase());
+  const col = (name) => headers.indexOf(name);
+  const [iDate, iType, iStatus, iNote, iFrom, iTo, iAmt, iFund] =
+    ['datetime', 'type', 'status', 'note', 'from', 'to', 'amount (total)', 'funding source'].map(col);
+  const body = all.slice(headerIndex + 1).filter((r) => (r[iDate] ?? '').trim());   // drops balance/disclaimer rows
+
+  // Who is "me"? The username in the title line plus whichever name shows up in nearly every row.
+  const owners = new Set();
+  const user = (all[0]?.[0] ?? '').match(/\(@([^)]+)\)/);
+  if (user) owners.add(user[1].trim().toLowerCase());
+  const freq = new Map();
+  for (const r of body) for (const v of [r[iFrom], r[iTo]]) { const k = (v ?? '').trim(); if (k) freq.set(k, (freq.get(k) ?? 0) + 1); }
+  const top = [...freq.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (top) owners.add(top[0].toLowerCase());
+  const isMe = (v) => owners.has((v ?? '').trim().toLowerCase());
+
+  const rows = [];
+  let skipped = 0, externalSkipped = 0;
+  for (const r of body) {
+    if (!/^complete/i.test((r[iStatus] ?? '').trim())) { skipped++; continue; }
+    const date = parseDate((r[iDate] ?? '').trim().slice(0, 10));
+    const amount = parseAmount(r[iAmt]);
+    if (!date || amount == null) { skipped++; continue; }
+    const funding = (r[iFund] ?? '').trim();
+    if (amount < 0 && funding && !/venmo balance/i.test(funding) && !includeExternal) { externalSkipped++; continue; }
+
+    const type = (r[iType] ?? '').trim();
+    const note = (r[iNote] ?? '').trim().replace(/^"+|"+$/g, '').replace(/\s+/g, ' ').slice(0, 70);
+    const from = (r[iFrom] ?? '').trim(), to = (r[iTo] ?? '').trim();
+    const other = from && !isMe(from) ? from : to && !isMe(to) ? to : '';
+    let description;
+    if (/reward/i.test(type)) description = note || 'Venmo cash back';
+    else if (/^(payment|charge)$/i.test(type)) description = `Venmo: ${other || 'payment'}${note ? ' – ' + note : ''}`;
+    else if (/card payment/i.test(type)) description = `Venmo: ${note || 'card payment'}`;
+    else description = other || note || type || 'Venmo';
+    rows.push({ date, description, amount });
+  }
+  return { headers: all[headerIndex].map((h) => h.trim()), mapping: { date: iDate, description: -1, amount: iAmt, debit: -1, credit: -1 }, rows, skipped, externalSkipped, needsMapping: false, format: 'venmo' };
+}
+
 // Turns CSV text into normalized {date, description, amount} rows.
 // `mapping` (column indexes, -1 = none) overrides auto-detection.
-export function normalizeCsv(text, { invertSigns = false, dateFormat = 'mdy', mapping: override } = {}) {
+export function normalizeCsv(text, { invertSigns = false, dateFormat = 'mdy', mapping: override, includeExternal = false } = {}) {
   const delim = detectDelimiter(text);
   const all = parseCsv(text, delim);
   const hi = findHeaderRow(all);
   const headers = (all[hi] ?? []).map((h) => h.trim());
   const body = all.slice(hi + 1);
   if (!body.length) throw new Error('CSV has no data rows');
+  if (isVenmoStatement(headers)) return parseVenmo(all, hi, { includeExternal });
   const mapping = { ...detectMapping(headers), ...(override || {}) };
   for (const k of Object.keys(mapping)) mapping[k] = Number.isInteger(+mapping[k]) ? +mapping[k] : -1;
   if (mapping.date < 0 || mapping.description < 0 || (mapping.amount < 0 && mapping.debit < 0 && mapping.credit < 0)) {
