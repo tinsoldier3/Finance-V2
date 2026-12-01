@@ -37,7 +37,8 @@ function clean(list) {
 // Returns what would happen to each receipt. With commit=true, also writes it.
 export function processReceipts(list, { commit = false, createUnmatched = true } = {}) {
   const receipts = clean(list);
-  const known = new Set(db.prepare('SELECT source_id FROM receipts').all().map((r) => r.source_id));
+  // A receipt only counts as imported while its transaction still exists; if you deleted that transaction, it can be imported again.
+  const known = new Set(db.prepare('SELECT source_id FROM receipts WHERE transaction_id IS NOT NULL').all().map((r) => r.source_id));
   const claimed = new Set();
   const results = [];
   if (commit) db.exec('BEGIN');
@@ -52,7 +53,7 @@ export function processReceipts(list, { commit = false, createUnmatched = true }
         if (commit) {
           const tag = `Receipt: ${r.merchant}${r.note ? ' (' + r.note + ')' : ''}`;
           db.prepare("UPDATE transactions SET notes = CASE WHEN notes = '' OR notes IS NULL THEN ? ELSE notes || ' | ' || ? END WHERE id = ?").run(tag, tag, m.id);
-          db.prepare('INSERT INTO receipts (source_id, date, merchant, amount, kind, note, transaction_id, matched) VALUES (?,?,?,?,?,?,?,1)')
+          db.prepare('INSERT OR REPLACE INTO receipts (source_id, date, merchant, amount, kind, note, transaction_id, matched) VALUES (?,?,?,?,?,?,?,1)')
             .run(r.source_id, r.date, r.merchant, r.amount, r.kind, r.note, m.id);
         }
       } else if (createUnmatched) {
@@ -60,7 +61,7 @@ export function processReceipts(list, { commit = false, createUnmatched = true }
         if (commit) {
           const tid = Number(db.prepare('INSERT INTO transactions (account_id, date, description, amount, notes, hash) VALUES (?,?,?,?,?,?)')
             .run(receiptsAccountId(), r.date, r.merchant, -r.amount, r.note, 'receipt:' + r.source_id).lastInsertRowid);
-          db.prepare('INSERT INTO receipts (source_id, date, merchant, amount, kind, note, transaction_id, matched) VALUES (?,?,?,?,?,?,?,0)')
+          db.prepare('INSERT OR REPLACE INTO receipts (source_id, date, merchant, amount, kind, note, transaction_id, matched) VALUES (?,?,?,?,?,?,?,0)')
             .run(r.source_id, r.date, r.merchant, r.amount, r.kind, r.note, tid);
         }
       } else results.push({ ...r, action: 'skipped' });
