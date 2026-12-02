@@ -91,6 +91,9 @@ if (db.prepare('SELECT COUNT(*) n FROM categories').get().n === 0) {
   for (const c of DEFAULT_CATEGORIES) ins.run(...c);
 }
 
+// Added after the first release, so existing databases get it too (INSERT OR IGNORE keeps this idempotent).
+db.prepare("INSERT OR IGNORE INTO categories (name, kind, color) VALUES ('Loan Payment', 'transfer', '#b8c0cc')").run();
+
 export function applyRules(onlyUncategorized = true) {
   const rules = db.prepare('SELECT pattern, category_id FROM rules ORDER BY id').all();
   const rows = db.prepare(`SELECT id, description FROM transactions ${onlyUncategorized ? 'WHERE category_id IS NULL' : ''}`).all();
