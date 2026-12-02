@@ -7,13 +7,19 @@ export default function Rules() {
   const [pattern, setPattern] = useState('');
   const [category, setCategory] = useState('');
   const [msg, setMsg] = useState('');
+  const [starter, setStarter] = useState([]);
+  const loadStarter = () => api.get('/api/rules/starter').then((r) => setStarter(r.filter((x) => !x.exists && x.category_id)));
   const load = () => api.get('/api/rules').then(setRules);
-  useEffect(() => { load(); api.get('/api/categories').then(setCats); }, []);
+  useEffect(() => { load(); loadStarter(); api.get('/api/categories').then(setCats); }, []);
 
   const add = async () => {
     if (!pattern || !category) return;
     const r = await api.post('/api/rules', { pattern, category_id: Number(category) });
     setMsg(`Rule added. Categorized ${r.applied} existing transaction(s).`); setPattern(''); load();
+  };
+  const addStarter = async () => {
+    const r = await api.post('/api/rules/starter');
+    setMsg(`Added ${r.added} rules. Categorized ${r.categorized} existing transaction(s).`); load(); loadStarter();
   };
   const reapply = async () => {
     if (!confirm('Re-run all rules on EVERY transaction, overwriting categories you set by hand?')) return;
@@ -35,6 +41,14 @@ export default function Rules() {
         </div>
         {msg && <p className="pos">{msg}</p>}
       </div>
+      {starter.length > 0 && (
+        <div className="card callout">
+          <h3>Suggested rules from your activity</h3>
+          <p className="small" style={{ margin: '0 0 8px' }}>Common merchants from your receipts and Venmo history. They only fill in transactions that have no category yet.</p>
+          <div className="chips">{starter.map((r) => <span className="chip static" key={r.pattern}>{r.pattern} → {r.category}</span>)}</div>
+          <div className="row gap end"><button className="btn" onClick={addStarter}>Add {starter.length} suggested rules</button></div>
+        </div>
+      )}
       <div className="card">
         <table className="table"><thead><tr><th>If description contains</th><th>Category</th><th /></tr></thead>
           <tbody>

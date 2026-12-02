@@ -72,3 +72,5 @@ input[type=checkbox] { padding: 0; } textarea { width: 100%; margin: 10px 0; fon
 .chip:hover { text-decoration: line-through; } .callout h3 { margin-bottom: 4px; }
 
 .scroll { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; margin-bottom: 6px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 4px; } .chip.static { cursor: default; } .chip.static:hover { text-decoration: none; }

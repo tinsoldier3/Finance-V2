@@ -6,6 +6,7 @@ import { db, applyRules } from './db.js';
 import { normalizeCsv, hashRows } from './csv.js';
 import { registerPlanning } from './planning.js';
 import { registerReceipts } from './receipts.js';
+import { registerStarterRules } from './starter-rules.js';
 
 const app = express();
 app.use(express.json({ limit: '20mb' }));
@@ -151,6 +152,7 @@ app.post('/api/rules/apply', wrap((req) => ({ applied: applyRules(!req.body?.ove
 
 registerPlanning(app, wrap);
 registerReceipts(app, wrap);
+registerStarterRules(app, wrap);
 
 // ---------- dashboard summary ----------
 app.get('/api/summary', wrap((req) => {
